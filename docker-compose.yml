@@ -1,0 +1,71 @@
+version: '3.8'
+
+services:
+  loxilb:
+    image: ghcr.io/loxilb-io/loxilb:latest
+    privileged: true
+    container_name: loxilb
+    networks:
+      diameter_net:
+        ipv4_address: 10.10.0.1
+    healthcheck:
+      test: ["CMD", "loxicmd", "get", "lb"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  loxilb-configurator:
+    image: ghcr.io/loxilb-io/loxilb:latest
+    depends_on:
+      loxilb:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        loxicmd create lb 10.10.0.1 --sctp=3868:3868 \
+          --endpoints=10.10.1.1:1,10.10.1.2:1 --mode=fullnat
+        echo "LoxiLB configured successfully"
+    network_mode: "service:loxilb"
+ 
+  freediameter1_1:
+    build: .
+    privileged: true
+    networks:
+      diameter_net:
+        ipv4_address: 10.10.1.1
+    extra_hosts:
+      - "peer2.right.side:10.10.0.1"        
+    environment:
+      - PEER=1
+
+  freediameter1_2:
+    build: .
+    privileged: true
+    networks:
+      diameter_net:
+        ipv4_address: 10.10.1.2
+    extra_hosts:
+      - "peer2.right.side:10.10.0.1"        
+    environment:
+      - PEER=1
+  
+  freediameter2:
+    build: .
+    privileged: true
+    networks:
+      diameter_net:
+        ipv4_address: 10.10.2.1
+    environment:
+      - PEER=2
+    depends_on:
+      - loxilb 
+
+networks:
+  diameter_net:
+    name: diameter_net
+    driver: bridge
+    ipam:
+      driver: default
+      config:
+        - subnet: 10.10.0.0/16
+          gateway: 10.10.0.254
